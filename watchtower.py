@@ -1,5 +1,5 @@
-import os
 import json
+import os
 import sqlite3
 import subprocess
 import tempfile
@@ -99,8 +99,11 @@ def read_domains():
         log(f"domains file not found: {DOMAINS_FILE}")
         return []
     with open(DOMAINS_FILE) as f:
-        return [l.strip().lower() for l in f if l.strip() and not l.startswith("#")]
-
+        return [
+    line.strip().lower()
+    for line in f
+    if line.strip() and not line.startswith("#")
+]
 
 def run_subfinder(domain):
     # returns a set of subdomains, or None if the tool failed
@@ -115,8 +118,7 @@ def run_subfinder(domain):
     if p.returncode != 0:
         log(f"subfinder failed for {domain}: {p.stderr.strip()[:200]}")
         return None
-    return {l.strip().lower() for l in p.stdout.splitlines() if l.strip()}
-
+    return {line.strip().lower() for line in p.stdout.splitlines() if line.strip()}
 
 def parse_tls_expiry(tls):
     # httpx gives not_after like 2026-03-01T12:00:00Z
