@@ -20,83 +20,65 @@ Watchtower is an automated security monitoring tool that tracks domains and subd
 
 ## 🏗️ Architecture
 
-```text
-domains.txt ──▶ subfinder ──▶ httpx (probe + TLS) ──▶ SQLite (diff engine)
-                                                          │
-                                                          ├──▶ Changes table
-                                                          └──▶ Telegram Bot API
+**Data Flow:**
+`domains.txt` ➔ `subfinder` ➔ `httpx (probe + TLS)` ➔ `SQLite (diff engine)` ➔ `Changes Table` & `Telegram Bot API`
 
+### Workflow
 
-Workflow
+1. **Subdomain Enumeration:** `subfinder` fetches passive subdomains for each domain in `domains.txt`.
+2. **Active Probing:** `httpx` checks which hosts are live, capturing status codes, titles, and TLS expiry dates.
+3. **State Comparison:** Watchtower compares current results against the SQLite database (`subdomains` table).
+4. **Alerting:** Detects:
+   - `new_subdomain`: Newly discovered host
+   - `status_changed`: HTTP status code changed (e.g., `200 -> 403`)
+   - `gone`: Host no longer resolves/responds
+   - `tls_expiring`: Certificate expires within 14 days (`TLS_WARN_DAYS`)
+5. **Notification:** Formats changes and sends them to Telegram in safely chunked messages (< 3900 chars).
 
-    Subdomain Enumeration: subfinder fetches passive subdomains for each domain in domains.txt.
+---
 
-    Active Probing: httpx checks which hosts are live, capturing status codes, titles, and TLS expiry dates.
+## 🛠️ Tech Stack
 
-    State Comparison: Watchtower compares current results against the SQLite database (subdomains table).
+| Category | Tools / Technologies |
+| :--- | :--- |
+| **Language** | Python 3.12 |
+| **Recon Tools** | ProjectDiscovery `subfinder` v2.16.0, `httpx` v1.12.0 |
+| **Database** | SQLite3 |
+| **Notifications** | Telegram Bot API (via Python stdlib `urllib`) |
+| **Containerization** | Docker (Multi-stage build), Docker Compose |
+| **CI/CD** | GitHub Actions, GHCR (GitHub Container Registry) |
+| **Code Quality & Security** | `ruff`, `pytest`, `Trivy` |
 
-    Alerting: Detects:
+---
 
-        new_subdomain: Newly discovered host
+## 🚀 Quick Start
 
-        status_changed: HTTP status code changed (e.g., 200 -> 403)
+### Option 1: Docker Compose (Recommended)
 
-        gone: Host no longer resolves/responds
+1. **Clone the repository:**
+   `git clone https://github.com/moonbull-coder/watchtower.git && cd watchtower`
 
-        tls_expiring: Certificate expires within 14 days (TLS_WARN_DAYS)
+2. **Create `.env` file:**
+   `TELEGRAM_BOT_TOKEN=your_bot_token_here`
+   `TELEGRAM_CHAT_ID=your_chat_id_here`
+   `INTERVAL_SECONDS=86400`
 
-    Notification: Formats changes and sends them to Telegram in safely chunked messages (< 3900 chars).
+3. **Add authorized target domains in `domains.txt`:**
+   `example.com`
 
-🛠️ Tech Stack
-Category	Tools / Technologies
-Language	Python 3.12
-Recon Tools	ProjectDiscovery subfinder v2.16.0, httpx v1.12.0
-Database	SQLite3
-Notifications	Telegram Bot API (via Python stdlib urllib)
-Containerization	Docker (Multi-stage build), Docker Compose
-CI/CD	GitHub Actions, GHCR (GitHub Container Registry)
-Code Quality & Security	ruff, pytest, Trivy
+5. **Start the container:**
+   `docker compose up -d`
 
-🚀 Quick Start (Local / Docker)
-Option 1: Docker Compose (Recommended)
+6. **View logs:**
+   `docker compose logs -f`
 
-    Clone the repository:
-    bash
+### Option 2: Pull Pre-built Image from GHCR
 
-    git clone https://github.com/moonbull-coder/watchtower.git
-    cd watchtower
+`docker pull ghcr.io/moonbull-coder/watchtower:latest`
 
-    Create .env file:
-    env
+### Option 3: Run Locally (Python Venv)
 
-    TELEGRAM_BOT_TOKEN=your_bot_token_here
-    TELEGRAM_CHAT_ID=your_chat_id_here
-    INTERVAL_SECONDS=86400
-
-    Add target domains in domains.txt:
-    text
-
-    example.com
-    chatgpt.com
-
-    Start the container:
-    bash
-
-    docker compose up -d
-
-    View logs:
-    bash
-
-    docker compose logs -f
-
-Option 2: Pull Pre-built Image from GHCR
-bash
-
-docker pull ghcr.io/moonbull-coder/watchtower:latest
-
-Option 3: Run Locally (Python Venv)
-bash
-
+```bash
 python3 -m venv venv
 source venv/bin/activate
 pip install ruff pytest
@@ -107,63 +89,3 @@ pytest -q
 
 # Run single scan
 RUN_ONCE=1 python3 watchtower.py
-
-⚙️ Configuration (Environment Variables)
-Variable	Default	Description
-DB_PATH	watchtower.db	Path to SQLite database (/data/watchtower.db in Docker)
-DOMAINS_FILE	domains.txt	Path to domains list file
-TELEGRAM_BOT_TOKEN	(none)	Telegram bot token from @BotFather
-TELEGRAM_CHAT_ID	(none)	Target Telegram chat/user ID
-INTERVAL_SECONDS	86400	Loop sleep interval (24 hours by default)
-RUN_ONCE	0	Set to 1 to run one scan and exit
-HEARTBEAT_FILE	/tmp/heartbeat	File updated each loop for Docker healthcheck
-🗄️ Database Schema
-subdomains table
-
-    host (PK), domain, status_code, title, tls_expiry, first_seen, last_seen
-
-changes table
-
-    id, time, domain, host, type, old_value, new_value
-
-🔄 CI/CD Pipeline
-
-Every push to main triggers GitHub Actions (.github/workflows/ci.yml):
-
-    test job:
-
-        Sets up Python 3.12
-
-        Installs ruff and pytest
-
-        Runs ruff check .
-
-        Runs pytest -q
-
-    image job (runs only if test passes):
-
-        Builds Docker image with Buildx + GHA layer cache
-
-        Pushes to GHCR (latest and commit SHA tags)
-
-        Runs Trivy vulnerability scan (HIGH,CRITICAL)
-
-🧪 Testing & Linting
-bash
-
-ruff check .
-pytest -q
-
-📝 Notes & Design Decisions
-
-    No Third-Party Python Dependencies: Telegram API calls, HTTP chunking, and JSON parsing all use Python's standard library.
-
-    Baseline Protection: First run for any domain saves a baseline without firing a flood of "new" alerts.
-
-    TLS Deduplication: Prevents logging duplicate tls_expiring alerts for the exact same message.
-
-    Graceful Failure: If subfinder or httpx fails transiently, the domain scan is skipped cleanly and reported via Telegram.
-
-👤 Author
-
-Tej Singh (@moonbull-coder)
